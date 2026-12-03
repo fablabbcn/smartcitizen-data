@@ -268,3 +268,27 @@ def test_channels_that_cannot_be_sorted_are_kept(make_device, readings):
     device.channels.pop()
     assert processed(device, readings, versions)
     assert (device.data['NO2_DOUBLE'] == 2.0).all()
+
+
+def test_an_overwritten_channel_drops_its_multi_column_outputs(make_device, readings, tmp_path, monkeypatch):
+    (tmp_path / 'pair_channels.py').write_text(
+        "from pandas import DataFrame\n"
+        "from scdata.device.process.error_codes import ProcessResult, StatusCode\n"
+        "def pair(dataframe, columns, scale):\n"
+        "    data = DataFrame({column: scale * dataframe['ADC_48_3'] for column in columns})\n"
+        "    return ProcessResult(data, StatusCode.SUCCESS)\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    versions = [version(utc(2024, 4, 1), None, 'ADC_48_3')]
+    device = device_with_versions(make_device, versions)
+    pair = {'name': 'PAIR', 'module': 'pair_channels', 'function': 'pair',
+            'kwargs': {'columns': ['LOW', 'HIGH'], 'scale': 1}}
+    assert device.add_channel(pair)
+    assert processed(device, readings, versions)
+    assert {'PAIR_LOW', 'PAIR_HIGH'} <= set(device.data.columns)
+
+    # The new definition writes other columns: those of the old one are dropped,
+    # and a raw column that only shares the prefix is kept
+    device.data['PAIR_RAW'] = 7.0
+    assert device.add_channel(dict(pair, kwargs={'columns': ['LOW'], 'scale': 3}), overwrite=True)
+    assert not {'PAIR_LOW', 'PAIR_HIGH'} & set(device.data.columns)
+    assert (device.data['PAIR_RAW'] == 7.0).all()

@@ -197,6 +197,8 @@ class Device(BaseModel):
     quality_metrics: dict = dict()
     # Summary of the last health_checks(), as json: see scdata.device.check.summary
     health: dict = dict()
+    # Columns of data that process() wrote for each channel, by channel name
+    _channel_columns: dict = PrivateAttr(default_factory=dict)
 
     def model_post_init(self, __context) -> None:
 
@@ -534,7 +536,10 @@ class Device(BaseModel):
                               if channel.name not in stale and stale & set(channel.depends_on or [])}
                 if not dependents: break
                 stale |= dependents
-            self.data = self.data.drop(columns=[column for column in self.data.columns if column in stale])
+            # With the columns process() wrote for them, such as {name}_{col} of a multi-column result
+            written = set().union(*(self._channel_columns.pop(channel, set()) for channel in stale))
+            self.data = self.data.drop(columns=[column for column in self.data.columns
+                                                if column in stale or column in written])
             logger.info(f"Channel {name} replaced in device {self.id}")
         else:
             self.channels.append(_calculated_channel)
@@ -830,16 +835,21 @@ class Device(BaseModel):
                         logger.info(process_result.status_code.name)
                         process_ok &= True
                     elif 'SUCCESS' in process_result.status_code.name:
+                        written = self._channel_columns.setdefault(channel.name, set())
                         if isinstance(process_result.data, DataFrame):
                             if len(process_result.data.columns) == 1:
                                 self.data[f'{channel.name}'] = process_result.data
+                                written.add(channel.name)
                             for col in process_result.data.columns:
                                 if 'conc' in col:
                                     self.data[f'{channel.name}'] = process_result.data[col]
+                                    written.add(channel.name)
                                 else:
                                     self.data[f'{channel.name}_{col}'] = process_result.data[col]
+                                    written.add(f'{channel.name}_{col}')
                         elif isinstance(process_result.data, Series):
                             self.data[channel.name] = process_result.data
+                            written.add(channel.name)
                         else:
                             logger.error("Not supported format for data results, ignoring")
                         logger.info(process_result.status_code.name)
