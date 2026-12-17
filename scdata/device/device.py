@@ -681,6 +681,12 @@ class Device(BaseModel):
 
                 self.postprocessing_updated = False
 
+                # The columns just loaded come from the source, not from an earlier process(): overwriting a channel
+                # must not drop them. Outputs kept from the cache below stay recorded.
+                loaded = set(self.data.columns)
+                self._channel_columns = {channel: written - loaded
+                                         for channel, written in self._channel_columns.items()}
+
             else:
                 logger.info('Empty dataframe in loaded data. Waiting for cache...')
 
