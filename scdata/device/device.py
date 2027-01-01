@@ -1,5 +1,6 @@
 ''' Main implementation of class Device '''
 
+import copy
 import os
 from collections.abc import Iterable
 from importlib import import_module
@@ -370,6 +371,28 @@ class Device(BaseModel):
     @property
     def id(self):
         return self.params_parsed.id
+
+    def __getitem__(self, period):
+        ''' An independent device with the readings of a period, as in data.loc[start:end] '''
+        if not isinstance(period, slice):
+            raise TypeError('Use device[start:end] to select a period')
+        if not self.loaded:
+            raise ValueError('Need to load first (device.load())')
+
+        # Slice before copying: the handler can also hold the full history.
+        selected = self.model_copy()
+        selected.data = self.data.loc[period]
+        selected.handler = copy.copy(self.handler)
+        selected.handler.data = selected.data
+        if not self.qc_data.empty:
+            selected.qc_data = self.qc_data.loc[period]
+
+        # The summaries of the whole period no longer apply.
+        selected.loaded = not selected.data.empty
+        selected.processed = self.processed and selected.loaded
+        selected.checked = selected.postprocessing_updated = False
+        selected.health, selected.quality_metrics = {}, {}
+        return selected.model_copy(deep=True)
 
     def __channel_inputs__(self, channel):
         '''
