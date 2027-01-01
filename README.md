@@ -38,6 +38,18 @@ pip install "scdata[storage]"
 
 Examples (scripts and notebooks) are in [examples](examples).
 
+### Select a period after loading
+
+After loading a device, take a date slice to work on a copy without fetching the readings again. The bounds follow pandas `data.loc[start:end]` on the device's time index. Both ends are included and either can be left open.
+
+```python
+period = device["2025-10-19":"2025-10-21"]
+if period.loaded:
+    period.health_checks()
+```
+
+This selects three days of readings and any corresponding quality control rows, including all of October 21. The copy starts with empty summaries and metrics. Calling `health_checks()` recalculates them for the selected period.
+
 ### Work on the source code
 
 Simply clone the repository with:
